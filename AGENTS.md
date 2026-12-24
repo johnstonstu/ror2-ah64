@@ -20,9 +20,9 @@ different — see the name mapping below.
 > **Nothing in this tree should reference Henry, the droid, or the tutorial
 > template.** If you find such a reference, it is a bug, not history.
 
-Global rules in `~/.codex/AGENTS.md` apply. The TypeScript/Node standards do
-**not** — this is a C# BepInEx mod. Ignore any instruction to add `tsconfig.json`,
-`.env`, `package.json`, or the `src/ tests/` layout here.
+This is a C# BepInEx mod. If your global instructions carry TypeScript or Node
+standards, they do not apply here: ignore any instruction to add `tsconfig.json`,
+`.env`, `package.json`, or the `src/ tests/` layout.
 
 ---
 
@@ -177,76 +177,17 @@ standalone bundle entry. Do not "fix" this by re-tagging the Source folder.
 
 ### MCP servers
 
-- **UnityMCP is in the local, ignored `.mcp.json` at project scope**, alongside Blender. Contributors start from `.mcp.example.json`; see `docs/development/TOOLING.md`. Registering
-  an MCP server against a single absolute path has bitten before: servers load
-  only for the exact path they're registered under, so a session started in a
-  differently-named directory comes up with **no Unity tools at all, silently and
-  with no error**. Project scope keeps the local registration with the checkout. Machine-specific paths stay in the ignored config.
-- **UnityMCP runs `uvx --offline`, which makes it hostage to the shared uv
-  cache.** `--offline` can only resolve from cached packages, so unrelated `uv`
-  or `uvx` work elsewhere on the machine can evict or shift versions and leave
-  UnityMCP failing to connect with a `No solution found ... fastmcp` resolver
-  error. It is not broken and does not need reinstalling — run the same command
-  once *without* `--offline` to re-warm the cache, then `--offline` works again.
-  Observed after installing the Blender MCP server.
-- **A same-named server in `~/.codex/config.toml` silently shadows the one in `.mcp.json`.**
-  Project scope does *not* win. This has now cost time three times in one session:
-  a user-scope `blender` on 9876 hid the project entry on 9877, and a local-scope
-  `UnityMCP` pointing at `http://127.0.0.1:8080/mcp` hid the project stdio entry
-  that dials Unity on 6400. Both failed *plausibly* — ✓ Connected, tools present,
-  calls returning "cannot connect" or an empty instance list — never "duplicate
-  registration". **When an MCP server misbehaves, check for a duplicate name before
-  debugging anything else:**
+Blender and Unity MCP are optional local tools. Setup and troubleshooting notes
+are in `docs/development/TOOLING.md`; read it before planning model work around
+them. Three things to remember:
 
-  ```powershell
-  $d = Get-Content "$env:USERPROFILE\.claude.json" -Raw | ConvertFrom-Json
-  $d.mcpServers.PSObject.Properties.Name                       # user scope
-  $d.projects."C:/Users/stuwj/Documents/Coding/ror2-chopper".mcpServers  # local scope
-  ```
-
-  Remove the duplicate with `claude mcp remove <name> -s user` (or `-s local`)
-  **with Codex closed** — the app rewrites that file on exit and will
-  otherwise clobber the change.
-- **MCP servers load at session start.** Adding one mid-session does nothing
-  until Codex is restarted in this directory — the tools simply won't
-  exist. Verify on startup that both `mcp__UnityMCP__*` and `mcp__blender__*`
-  are present before planning any model work around them.
-- **Never hand-edit `~/.codex/config.toml` while Codex is running** — the app
-  owns that file and rewrites it on exit, so edits get clobbered. Project-scope
-  `.mcp.json` has no such problem.
-- **Blender MCP is the official Blender Lab one**, not the popular third-party
-  `ahujasid/blender-mcp`. Source: [projects.blender.org/lab/blender_mcp](https://projects.blender.org/lab/blender_mcp),
-  docs at [blender.org/lab/mcp-server](https://www.blender.org/lab/mcp-server/).
-  **The third-party one was tried first and removed** — it dispatches through
-  `bpy.app.timers`, which stalls whenever Blender's main loop isn't pumping
-  events, so commands hang or the socket closes with no reply. Don't reinstall
-  it. Both bind port 9876, so having both installed is a race, not a fallback.
-  Three separate pieces, all required:
-  - **Add-on** (in Blender): extension `mcp` from the `lab_blender_org`
-    repository, at `%AppData%\Blender Foundation\Blender\5.2\extensions\lab_blender_org\mcp`.
-    Needs Blender 5.1+. It is only a *bridge* — it opens a TCP socket and
-    executes what arrives; it speaks no MCP itself. **This install listens on
-    `localhost:9877`, not the 9876 default.**
-  - **MCP server** (the middle piece): cloned to
-    `C:\Users\stuwj\Documents\Coding\blender_mcp` — deliberately outside this
-    repo so it is never committed. Entry point `blmcp:main`, run via
-    `uv --directory <repo>\mcp run blender-mcp`. Registered at **project scope
-    in `.mcp.json`**, so it travels with the directory and cannot silently go
-    missing the way UnityMCP did. Note this is `uv`, not `uvx` — it runs from a
-    checkout, not a published package. It reaches the add-on via
-    `BLENDER_MCP_PORT`, set to `9877` in `.mcp.json` to match the add-on. **The
-    two must agree** — a mismatch fails at call time with "Cannot connect to
-    Blender at localhost:NNNN", not at startup.
-  - **Blender itself must be open with a GUI**, with the add-on's bridge server
-    started (it can autostart; see the add-on preferences).
-- **`claude mcp list` reporting ✓ Connected proves only that the stdio server
-  process starts** — it says nothing about whether Blender is listening on 9877.
-  The real check is calling a tool and seeing live scene data come back, e.g.
-  `get_blendfile_summary_path_info` returning the current file's save state.
-- **The Blender MCP executes LLM-generated Python in-process with no sandbox.**
-  Blender's own docs recommend a VM. `execute_blender_code` has full filesystem
-  access as your user — it can reach the game install, the r2modman profile, and
-  this repo. Treat it as you would `shell`, not as a modelling tool.
+- Servers are registered at project scope in the local, ignored `.mcp.json`. A
+  same-named user-scope registration silently shadows it, so check for a
+  duplicate name before debugging anything else.
+- Servers load at session start. Confirm the Unity and Blender tools are present
+  before relying on them.
+- The Blender MCP runs generated Python in-process with full filesystem access.
+  Treat it as you would `shell`.
 
 Dependencies come from NuGet (`RiskOfRain2.GameLibs`, `MMHOOK.RoR2`,
 `RoR2BepInExPack`, `R2API.*`) — the build does not reference DLLs out of the game
@@ -268,9 +209,6 @@ The `demo time` profile already has R2API, DebugToolkit, and MMHOOK loaded.
   cycle. This sidesteps the single largest cost in custom survivor work. It also
   avoids the licensing risk in free "Apache" models, many of which are ripped from
   commercial games.
-- **First milestone: chaingun + rocket + hover only.** One skill per slot,
-  placeholder art, reused stock RoR2 VFX. Loadout variants come after the core
-  feels right.
 
 ### Prior art worth consulting
 
